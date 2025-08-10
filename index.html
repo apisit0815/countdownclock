@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>อุปกรณ์จับเวลาถอยหลัง</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&family=Orbitron:wght@700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom font families */
+        body {
+            font-family: 'Kanit', sans-serif;
+        }
+        #timerDisplay {
+            font-family: 'Orbitron', sans-serif;
+        }
+        /* Simple flashing animation */
+        @keyframes flash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
+        }
+        .flashing {
+            animation: flash 0.5s 3; /* Flash 3 times */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Main Timer Container -->
+    <div class="w-full max-w-md bg-gray-800 rounded-2xl shadow-2xl p-6 sm:p-8 text-center border border-gray-700">
+
+        <!-- Header Title -->
+        <h1 class="text-2xl sm:text-3xl font-semibold text-cyan-400 mb-4">
+            อุปกรณ์จับเวลาถอยหลัง
+        </h1>
+
+        <!-- Time Input Fields -->
+        <div id="timeInputs" class="flex justify-center items-center gap-4 mb-6">
+            <input type="number" id="minutesInput" value="1" min="0" max="99" class="w-20 bg-gray-700 text-white text-center text-xl p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500">
+            <span class="text-xl">:</span>
+            <input type="number" id="secondsInput" value="0" min="0" max="59" class="w-20 bg-gray-700 text-white text-center text-xl p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-500">
+        </div>
+
+        <!-- Timer Display -->
+        <div id="timerDisplay" class="text-7xl sm:text-8xl font-bold text-white my-8 tracking-wider">
+            01:00
+        </div>
+
+        <!-- Control Buttons -->
+        <div class="flex justify-center gap-4">
+            <!-- Start/Stop Button -->
+            <button id="startStopBtn" class="w-1/2 bg-green-500 hover:bg-green-600 text-gray-900 font-bold py-3 px-6 rounded-lg text-lg transition-all duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-green-400 focus:ring-opacity-50">
+                เริ่ม
+            </button>
+            
+            <!-- Reset Button -->
+            <button id="resetBtn" class="w-1/2 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg text-lg transition-all duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-red-500 focus:ring-opacity-50">
+                รีเซ็ต
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Element References
+        const timerDisplay = document.getElementById('timerDisplay');
+        const startStopBtn = document.getElementById('startStopBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const minutesInput = document.getElementById('minutesInput');
+        const secondsInput = document.getElementById('secondsInput');
+        const timeInputs = document.getElementById('timeInputs');
+
+        // Timer State Variables
+        let totalSeconds = 60; // Initial time in seconds
+        let timerInterval = null;
+        let isRunning = false;
+
+        // Web Audio API variables
+        let audioContext;
+        let isAudioInitialized = false;
+
+        /**
+         * Plays a short beep sound.
+         */
+        function playBeep() {
+            if (!isAudioInitialized || !audioContext) return;
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(880, audioContext.currentTime); // A5 note
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            oscillator.start(audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.1);
+            oscillator.stop(audioContext.currentTime + 0.1);
+        }
+
+        /**
+         * Plays a longer, lower-pitched sound for when the timer ends.
+         */
+        function playEndSound() {
+            if (!isAudioInitialized || !audioContext) return;
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            oscillator.type = 'triangle';
+            oscillator.frequency.setValueAtTime(440, audioContext.currentTime); // A4 note
+            gainNode.gain.setValueAtTime(0.5, audioContext.currentTime);
+            oscillator.start(audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.5);
+            oscillator.stop(audioContext.currentTime + 0.5);
+        }
+
+        /**
+         * Updates the timer display with the current time.
+         */
+        function updateDisplay() {
+            const mins = Math.floor(totalSeconds / 60);
+            const secs = totalSeconds % 60;
+            
+            const displayMins = String(mins).padStart(2, '0');
+            const displaySecs = String(secs).padStart(2, '0');
+            
+            timerDisplay.textContent = `${displayMins}:${displaySecs}`;
+        }
+
+        /**
+         * Toggles the timer between running and paused states.
+         */
+        function startStop() {
+            if (!isAudioInitialized) {
+                try {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    isAudioInitialized = true;
+                } catch (e) {
+                    console.error("Web Audio API is not supported in this browser.");
+                }
+            }
+
+            if (isRunning) {
+                // Pause the timer
+                clearInterval(timerInterval);
+                startStopBtn.textContent = 'เริ่มต่อ';
+                startStopBtn.classList.remove('bg-yellow-500', 'hover:bg-yellow-600');
+                startStopBtn.classList.add('bg-green-500', 'hover:bg-green-600');
+                isRunning = false;
+                timeInputs.classList.remove('pointer-events-none', 'opacity-50');
+            } else {
+                // Start or resume the timer
+                if (totalSeconds <= 0) {
+                    setInitialTime(); // If timer is at 0, reset to input values first
+                }
+                
+                timeInputs.classList.add('pointer-events-none', 'opacity-50');
+
+                timerInterval = setInterval(() => {
+                    if (totalSeconds > 0) {
+                        totalSeconds--;
+                        updateDisplay();
+                        playBeep();
+                    }
+
+                    if (totalSeconds <= 0) {
+                        clearInterval(timerInterval);
+                        playEndSound();
+                        timerDisplay.classList.add('flashing');
+                        setTimeout(() => timerDisplay.classList.remove('flashing'), 1500); // Remove class after animation
+                        reset(); // Reset the state after finishing
+                    }
+                }, 1000);
+
+                startStopBtn.textContent = 'หยุด';
+                startStopBtn.classList.remove('bg-green-500', 'hover:bg-green-600');
+                startStopBtn.classList.add('bg-yellow-500', 'hover:bg-yellow-600');
+                isRunning = true;
+            }
+        }
+        
+        /**
+         * Sets the timer's initial time based on the input fields.
+         */
+        function setInitialTime() {
+            const minutes = parseInt(minutesInput.value) || 0;
+            const seconds = parseInt(secondsInput.value) || 0;
+            totalSeconds = (minutes * 60) + seconds;
+            updateDisplay();
+        }
+
+        /**
+         * Resets the timer to the value in the input fields.
+         */
+        function reset() {
+            clearInterval(timerInterval);
+            isRunning = false;
+            setInitialTime();
+            startStopBtn.textContent = 'เริ่ม';
+            startStopBtn.classList.remove('bg-yellow-500', 'hover:bg-yellow-600');
+            startStopBtn.classList.add('bg-green-500', 'hover:bg-green-600');
+            timeInputs.classList.remove('pointer-events-none', 'opacity-50');
+        }
+
+        // --- Event Listeners ---
+        startStopBtn.addEventListener('click', startStop);
+        resetBtn.addEventListener('click', reset);
+        minutesInput.addEventListener('change', setInitialTime);
+        secondsInput.addEventListener('change', setInitialTime);
+
+        // --- Initial Setup ---
+        updateDisplay();
+    </script>
+
+</body>
+</html>
